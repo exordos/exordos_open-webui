@@ -1,0 +1,235 @@
+name: open-webui
+tags:
+- user
+description: Self-hosted web interface for chatting with LLMs via Ollama or OpenAI-compatible APIs, with document RAG, multi-user accounts an
+schema_version: 1
+version: "{{ version }}"
+api_version: v1
+requirements:
+  core:
+    from_version: 0.6.8
+  ecosystem_realm:
+    from_version: 0.6.8
+imports:
+  var_default_cores:
+    element: $core
+    kind: resource
+    link: $core.vs.variables.$default_cores
+  var_default_ram:
+    element: $core
+    kind: resource
+    link: $core.vs.variables.$default_ram
+  core_lb:
+    element: $core
+    kind: resource
+    link: $core.network.lb.$core_lb
+  var_realm_ingress_ipv4:
+    element: $ecosystem_realm
+    link: $core.vs.variables.$realm_ingress_ipv4
+    kind: resource
+resources:
+  $core.compute.nodes:
+    open_webui_node:
+      name: open-webui
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      cores: $open-webui.imports.$var_default_cores:value
+      ram: $open-webui.imports.$var_default_ram:value
+      disk_spec:
+        kind: disks
+        disks:
+        - size: 16
+          image: "{{ images.open_webui }}"
+          label: root
+        - size: $core.vs.variables.$open_webui_data_disk_size:value
+          label: data
+  $core.vs.variables:
+    open_webui_realm_ingress_ipv4:
+      name: open_webui_realm_ingress_ipv4
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      setter:
+        kind: selector
+        selector_strategy: latest
+    open_webui_realm_public_scheme:
+      name: open_webui_realm_public_scheme
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      setter:
+        kind: selector
+        selector_strategy: latest
+    open_webui_realm_public_record:
+      name: open_webui_realm_public_record
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      setter:
+        kind: selector
+        selector_strategy: latest
+      tags:
+      - user
+    open_webui_data_disk_size:
+      name: open_webui_data_disk_size
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      setter:
+        kind: selector
+        selector_strategy: latest
+  $core.vs.values:
+    open_webui_realm_ingress_ipv4:
+      name: open_webui_realm_ingress_ipv4
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      variable: $core.vs.variables.$open_webui_realm_ingress_ipv4:uuid
+      value: $open-webui.imports.$var_realm_ingress_ipv4:value
+    open_webui_realm_public_scheme:
+      name: open_webui_realm_public_scheme
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      variable: $core.vs.variables.$open_webui_realm_public_scheme:uuid
+      value: https
+    open_webui_realm_public_record:
+      name: open_webui_realm_public_record
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      variable: $core.vs.variables.$open_webui_realm_public_record:uuid
+      value: open-webui
+    open_webui_data_disk_size:
+      name: open-webui data disk size
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      value: 10
+      variable: $core.vs.variables.$open_webui_data_disk_size:uuid
+  $core.config.configs:
+    open_webui_env:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      path: /etc/open-webui/open-webui.env
+      target:
+        kind: node
+        node: $core.compute.nodes.$open_webui_node:uuid
+      owner: root
+      group: app
+      mode: '0640'
+      on_change:
+        kind: shell
+        command: systemctl restart 'exordos_srv_open-webui-*'
+      body:
+        kind: text
+        content: |
+          f"
+          # Application environment; the official image runs with prod.
+          ENV=prod
+          # As in the official image: keeps machine state under DATA_DIR.
+          DOCKER=true
+          # External domain the app is published on; the realm address reaches the app as EXORDOS_PUBLIC_URL.
+          # domain: the deployer's own domain - none yet; the address the realm publishes the application at is EXORDOS_PUBLIC_URL.
+          # Hugging Face download cache; keep under DATA_DIR/cache like the official image.
+          HF_HOME=/var/lib/open-webui/cache/embedding/models
+          # Data directory: SQLite database, Chroma vector store, uploads, model caches, audit log.
+          DATA_DIR=/var/lib/open-webui
+          # Display name of the instance in the UI.
+          WEBUI_NAME='Open WebUI'
+          # Allow signups; auto-disables once the first admin account exists (first account created becomes admin).
+          ENABLE_SIGNUP=True
+          # Cache dir for the faster-whisper speech-to-text model.
+          WHISPER_MODEL_DIR=/var/lib/open-webui/cache/whisper/models
+          # Cache dir for tiktoken encodings.
+          TIKTOKEN_CACHE_DIR=/var/lib/open-webui/cache/tiktoken
+          # Cache dir for the RAG embedding models (baked at build, seeded into DATA_DIR/cache on first boot).
+          SENTENCE_TRANSFORMERS_HOME=/var/lib/open-webui/cache/embedding/models
+          # The embedding/whisper/tiktoken models are baked into the image and seeded into DATA_DIR/cache on first boot; never reach huggingface.co at startup (it would block the lifespan before uvicorn binds).
+          HF_HUB_OFFLINE=1
+          # Switched off (the plan's dependencies): Ollama model backend.
+          # OLLAMA_BASE_URL: left unset - off without it.
+          # Switched off (the plan's dependencies): OpenAI-compatible API provider.
+          # OPENAI_API_BASE_URL: left unset - off without it.
+          # OPENAI_API_KEY: left unset - off without it.
+          # Switched off (the plan's dependencies): Redis for multi-worker socket.io and task coordination.
+          # REDIS_URL: left unset - off without it.
+          # WEBSOCKET_MANAGER: left unset - off without it.
+          # WEBSOCKET_REDIS_URL: left unset - off without it.
+          # Switched off (the plan's dependencies): External vector store for RAG (qdrant, milvus, pgvector, ...).
+          # VECTOR_DB: left unset - off without it.
+          # Switched off (the plan's dependencies): Object storage for uploaded files (S3/Azure/GCS).
+          # STORAGE_PROVIDER: left unset - off without it.
+          # Switched off (the plan's dependencies): Web search providers for the web-search RAG feature.
+          # WEB_SEARCH_ENGINE: left unset - off without it.
+          # Switched off (the plan's dependencies): Telemetry and update checks (chromadb anonymized telemetry, scarf, version update check).
+          ANONYMIZED_TELEMETRY=false
+          SCARF_NO_ANALYTICS=true
+          DO_NOT_TRACK=true
+          ENABLE_VERSION_UPDATE_CHECK=false
+          WEBUI_SECRET_KEY='{$core.secret.passwords.$open_webui_secret_webui_secret_key:value}'
+          # The address users open the application at, as the realm publishes it: its base URL, allowed hosts and origins.
+          EXORDOS_PUBLIC_URL='{$core.vs.variables.$open_webui_realm_public_scheme:value}://{$core.dns.domains.records.$open_webui_dns:full_name}'
+          # The application's own base URL setting, from the realm address above (expanded when the env file is sourced).
+          WEBUI_URL=$EXORDOS_PUBLIC_URL
+          "
+  $core.em.services:
+    open_webui_open_webui:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      name: open-webui-open-webui
+      path: /usr/local/libexec/elementizer/open-webui/run.sh backend python -m uvicorn open_webui.main:app --host 0.0.0.0 --port 8080 --workers 1
+      user: app
+      target:
+        kind: node
+        node: $core.compute.nodes.$open_webui_node:uuid
+      service_type:
+        kind: simple
+        count: 1
+      target_status: enabled
+  $open-webui.imports.$core_lb.backend_pools:
+    open_webui_ui_pool:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      parent: $open-webui.imports.$core_lb:uuid
+      endpoints:
+      - kind: host
+        host: $core.compute.nodes.$open_webui_node:default_network:ipv4
+        port: 8080
+        weight: 1
+  $core.dns.domains.records:
+    open_webui_dns:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      domain: b8617d7e-7ad0-4bd3-9cf4-4ee2b7a886b8
+      type: A
+      record:
+        kind: A
+        name: $core.vs.variables.$open_webui_realm_public_record:value
+        address: $core.vs.variables.$open_webui_realm_ingress_ipv4:value
+  $open-webui.imports.$core_lb.vhosts:
+    open_webui_http:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      parent: $open-webui.imports.$core_lb:uuid
+      domains:
+      - $core.dns.domains.records.$open_webui_dns:full_name
+      protocol: http
+      port: 80
+  $core.network.lb.$core_lb.vhosts.$open_webui_http.routes:
+    open_webui_ui_route:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      parent: $core.network.lb.$core_lb.vhosts.$open_webui_http:uuid
+      condition:
+        kind: prefix
+        value: /
+        allowed_ips:
+        - 0.0.0.0/0
+        actions:
+        - kind: backend
+          pool: $core.network.lb.$core_lb.backend_pools.$open_webui_ui_pool:uuid
+          protocol:
+            kind: http
+        modifiers:
+        - kind: auto_header
+          headers:
+          - Host
+          - X-Forwarded-For
+          - X-Forwarded-Port
+          - X-Forwarded-Proto
+          - X-Forwarded-Prefix
+  $core.secret.passwords:
+    open_webui_secret_webui_secret_key:
+      name: open_webui_secret_webui_secret_key
+      description: open-webui WEBUI_SECRET_KEY
+      constructor:
+        kind: plain
+      method: AUTO_HEX
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+exports:
+  var_open_webui_realm_ingress_ipv4:
+    link: $core.vs.variables.$open_webui_realm_ingress_ipv4
+  var_open_webui_realm_public_scheme:
+    link: $core.vs.variables.$open_webui_realm_public_scheme
+  var_open_webui_realm_public_record:
+    link: $core.vs.variables.$open_webui_realm_public_record
+  elementizer_publication_pool_open_webui_ui_pool:
+    link: $core.network.lb.$core_lb.backend_pools.$open_webui_ui_pool
