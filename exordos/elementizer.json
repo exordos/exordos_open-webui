@@ -3,7 +3,7 @@
   "element_name": "open-webui",
   "element_version": "0.13.5",
   "plan": {
-    "element_description": "Self-hosted web interface for chatting with LLMs via Ollama or OpenAI-compatible APIs, with document RAG, multi-user accounts an",
+    "element_description": "Self-hosted web interface for chatting with LLMs via Ollama or OpenAI-compatible APIs, with document RAG and multi-user accounts.",
     "source_path": ".",
     "variables": {
       "ENV": {
